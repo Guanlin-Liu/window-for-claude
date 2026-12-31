@@ -26,6 +26,7 @@ cbuffer C : register(b0) {
     float4 cue;                             // x 光从指尖铺到哪了（9 = 全亮） z 嘴角；只有出片时才动的（test/reel.cpp）：y 薄云飘到哪了（-9 = 没有） w 灯比平时亮多少
     float2 size, reach;                     // 自己的画有多大（像素）；左手为了够着光标，多转多少（弧度）、多伸多少
     float4 tap;                             // 光标碰到玻璃：在哪（窗口像素）、多久了（秒）、多亮
+    float4 leftAt; float2 leftSize, spare2; // 左边换成的图：左上角（窗口像素）、一个像素占多少窗口像素、有没有（0 = 还是透镜）；图有多大
 };
 SamplerState L : register(s0);              // 线性、贴边
 Texture2D back : register(t0);
@@ -38,7 +39,7 @@ Texture2D<float> gain : register(t8);       // 每一列能透多少光
 Texture2D flatA : register(t9); Texture2D flatB : register(t10); Texture2D flatShut : register(t11);     // 平涂画法：整张场景，和闭着的眼睛
 Texture2D white : register(t12);            // 拿掉虹膜、补成眼白的那一小块；透明度 = 眼眶以内
 Texture3D<float4> morph : register(t13);    // 抬头 ↔ 低头：每一步两张画各自该往哪儿取样
-Texture2D armUp : register(t14); Texture2D armDown : register(t15); Texture2D desk : register(t16);      // 左手：贴着玻璃的、放在书上的、拿走手臂以后的桌面（tools/arm.py）
+Texture2D armUp : register(t14); Texture2D armDown : register(t15); Texture2D desk : register(t16); Texture2D leftPic : register(t17);      // 左边换成的图。左手：贴着玻璃的、放在书上的、拿走手臂以后的桌面（tools/arm.py）
 
 float4 Full(uint i : SV_VertexID) : SV_Position { return float4(i == 1 ? 3 : -1, i == 2 ? -3 : 1, 0, 1); }
 static const float W0 = .05235988;          // 2π/120
@@ -101,8 +102,16 @@ float3 Sky(float2 p) {
     float3 neb = lerp(float3(.115, .155, .30), float3(.27, .235, .33), smoothstep(.40, .72, Fbm(u * 1.7 + 41, 4))) * glow + float3(.30, .075, .12) * smoothstep(.60, .78, Fbm(u * 5.2 + 63 + w, 5)) * band * .55;
     float fine = R1(int2(c * .8)); return o + neb * .80 + band * (1 - dust) * (smoothstep(.975, 1, fine) * .22 + .05 * Noise(c * .9)) + Stars(c) * (1 - .6 * dust * band);
 }
+float Halo(float2 s, float2 z, float m) { float2 e = smoothstep(-m, m * .4, min(s, z - s)); return e.x * e.y; }      // 光晕晕到画框外面就收掉，不留一道边
+// 左边换成的图：黑底的画，只加光，很慢地呼吸
+float3 Picture(float2 p) {
+    float2 s = (p - leftAt.xy) / leftAt.z, z = leftSize; if (any(s < -80) || any(s > z + 80)) return baseCol.rgb; s.y += z.y * .0014 * sin(t * W0 * 20) * smoothstep(1, .3, s.y / z.y); float r = .25 / leftAt.z, m = max(0, log2(1 / leftAt.z) - 1), k = lerp(1, .62, late); float4 c = 0;
+    if (all(s > 1) && all(s < z - 1)) for (int j = 0; j < 4; j++) c += .25 * leftPic.SampleLevel(L, (s + r * float2(j & 1 ? 1 : -1, j & 2 ? 1 : -1)) / z, m); float2 u = s / z; float3 b = (leftPic.SampleLevel(L, u, 4).rgb + leftPic.SampleLevel(L, u, 5).rgb + leftPic.SampleLevel(L, u, 6).rgb * 1.2) * .085 * k * Halo(s, z, 78); float body = saturate(leftPic.SampleLevel(L, u, 5.2).a * 1.15);
+    return baseCol.rgb * (1 - c.a * lensOn) + (1 - (1 - saturate(c.rgb * k)) * (1 - saturate(b * (1 - body * .92)))) * lensOn;
+}
 // 左边：一张观测图。透镜和类星体现算，其余的星系和恒星是静止的视场；右边：她身后的夜空
 float3 Field(float2 p) {
+    if (leftAt.w > 0) return Picture(p);
     float k = ring / 360; float2 uv = ((p - lensAt) / k + float2(760, 960)) / float2(1600, 2088); float3 o = any(uv <= 0) || any(uv >= 1) ? 0 : field.SampleLevel(L, uv, max(0, -log2(k) - .3)).rgb;
     float g = Noise(p / dpr * 1.1) + .6 * R1(int2(p)); o = (o + Lens(p) + float3(.80, .92, 1.25) * max(g - .62, 0) * .020) * lensOn;                     // 一点点天光的噪声，像真的曝光
     return baseCol.rgb + o * (1 - baseCol.rgb);                                                                                                    // 垫上页面底色：后面减掉底色时，星系的颜色一点不丢
@@ -274,7 +283,7 @@ float4 Scene(float4 at : SV_Position) : SV_Target {
     float al = 0; float3 c = 0, b = 0; if (in_) {
         float2 s = q - float2(0, -FIG.y * .0017 * breath * smoothstep(1, .3, q.y / FIG.y)); c = Taps(figA, s, al); if (blink > 0) { float4 e = mapA.SampleLevel(L, s / FIG, 0); if (e.r > 0) {      // 眼皮带着睫毛往下走：合上那张往上挪一点再盖，越往上挪得越少
             float g = e.g * 3 - 1; float4 z = shut.SampleLevel(L, (s + float2(0, e.b * 255 * (1 - blink) * smoothstep(-.9, blink - .05, g))) / FIG, lod); float k = e.r * smoothstep(0, .12, blink) * lerp(smoothstep(blink + .34, blink + .16, g), 1, smoothstep(.84, 1, blink)); c = lerp(c, z.rgb, k); al = lerp(al, z.a, k); } }
-        float k = lerp(1, .62, late) * (1 + .025 * sin(t * W0 * 7)); c *= k; b = Bloom(figA, s) * glow * k; }
+        float k = lerp(1, .62, late) * (1 + .025 * sin(t * W0 * 7)); c *= k; b = Bloom(figA, s) * glow * k * Halo(s, FIG, 58); }
 #else                                        // 观测：对着透镜那边的光看一张玻璃底片。底片上是同一颗类星体的四个像，和左边同时变
     float al = 0; float3 c = 0, b = 0; if (in_) {
         float4 m = mapA.SampleLevel(L, q / FIG, 0); float2 s = q - float2(0, -2.6 * breath * m.a) - Sway(m, q, 2.4); c = Taps(figA, s, al); float4 e = Shut(s); c = lerp(c, e.rgb, e.a * saturate(blink));

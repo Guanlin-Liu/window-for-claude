@@ -47,20 +47,21 @@ class Actor {
                 beatDraw = 0; WaitForSingleObject(wake, loaded ? 15000 : INFINITE); continue;
             }
             if (!o.run && o.on) { beatDraw = 0; WaitForSingleObject(wake, INFINITE); continue; }          // 没人看得见：停在这一帧，一点也不算
-            bool swap = false; if (l.show < .02f || o.flat) { news |= !l.Same(o); l.form = o.form; l.picture = o.picture; } if (l.Gone(o)) { l.form = o.form; l.picture = o.picture; news = swap = true; }                    // 换样子：旧的淡没了再换画
+            bool swap = false; if (l.show < .02f || o.flat) { news |= !l.Same(o) || l.left != o.left; l.form = o.form; l.picture = o.picture; l.left = o.left; } if (l.Gone(o)) { l.form = o.form; l.picture = o.picture; news = swap = true; } bool leftSwap = false; if (l.LeftGone(o)) { l.left = o.left; news = leftSwap = true; }                    // 换样子：旧的淡没了再换画。左右两边各换各的
             if (news || !loaded) {
                 if (!s.Size(o.w, o.h)) return fail("贴图建不起来");
                 if (!o.flat && !s.Paints(l.form, l.picture, o.closed, o.stamp)) {                    // 自己的画读不了：说清楚原因，先用自带的
                     if (l.form != MINE) return fail("画读不出来"); { std::lock_guard g(m); bad = l.picture; badWhy = s.why; } PostMessageW(host, M_BADPIC, 0, 0); l.form = DESK; l.picture.clear(); if (!s.Paints(DESK)) return fail("画读不出来");
-                } else if (l.form == MINE) { l.k.size[0] = (float)s.mw; l.k.size[1] = (float)s.mh; if (!s.why.empty()) { std::lock_guard g(m); bad.clear(); badWhy = s.why; PostMessageW(host, M_BADPIC, 0, 0); s.why.clear(); } }
-                loaded = true; drawn.clear(); Gain(o, l.want); l.Place(o, l.show < .02f); if (swap) l.Swap(); if (l.gain.size() != l.want.size()) l.gain = l.want;
+                } else if (l.form == MINE) { l.k.size[0] = (float)s.mw; l.k.size[1] = (float)s.mh; l.full = s.full; if (!s.why.empty()) { std::lock_guard g(m); bad.clear(); badWhy = s.why; PostMessageW(host, M_BADPIC, 0, 0); s.why.clear(); } }
+                if (!o.flat && !s.Left(l.left, o.stamp)) { { std::lock_guard g(m); bad = l.left; badWhy = s.why; } PostMessageW(host, M_BADPIC, 0, 0); s.why.clear(); l.left.clear(); } if (!l.left.empty()) { l.k.leftSize[0] = (float)s.lw; l.k.leftSize[1] = (float)s.lh; l.leftFull = s.leftFull; }
+                loaded = true; drawn.clear(); Gain(o, l.want); l.Place(o, l.show < .02f); if (swap) l.Swap(); if (leftSwap) l.LeftSwap(); if (l.gain.size() != l.want.size()) l.gain = l.want;
             }
             POINT cur{}; GetCursorPos(&cur); if (fake) { const double z = Secs() - born; cur = o.at; if (z > fakeCur[2] && z < fakeCur[3]) { cur.x += (LONG)(fakeCur[0] * o.w); cur.y += (LONG)(fakeCur[1] * o.h); } } LASTINPUTINFO li{ sizeof li }; GetLastInputInfo(&li); const double idle = fakeIdle >= 0 ? fakeIdle : (GetTickCount() - li.dwTime) / 1000.; l.Turn(o, now); l.Step(o, now, dt, cur, idle); bool same = false; if (l.palm != palm) { palm = l.palm; Log(palm ? "光标停在玻璃上，她把手贴过来" : "手放下了"); } if (l.Waiting() != waits) { waits = l.Waiting(); Log(waits ? "头一回见面：灯先不亮，等光标来碰玻璃" : "灯亮了"); }
             if (o.flat) {                                                                  // 平涂：画好的整张图，没有变化就不重画
                 View v; v.w = o.w; v.h = o.h; v.dpr = o.dpr; v.frame = o.frame; v.pose = l.a; if (!s.FlatScene(0, v)) return fail("平涂画不出来"); v.pose = l.b; if (l.a != l.b && !s.FlatScene(1, v)) return fail("平涂画不出来");
                 float g = 0; for (size_t i = 0; i < l.gain.size(); i += 16) g += l.gain[i]; char k[160]; snprintf(k, 160, "%d %d %d %.3f %d %.3f %.1f %.3f %.3f %.3f", l.a, l.b, o.frame, l.k.mixPose, l.k.blink > .5f, l.k.base[3], g, l.k.base[0], l.k.base[1], l.k.base[2]); same = drawn == k; drawn = k;
             }
-            if (!same) { Timed timed(4); bool back = now - backAt > (o.fps < 30 ? .5 : .12) || l.show < 1 || news || (l.k.plain > 0 && l.k.plain < 1); if (back) backAt = now; if (!s.Draw(l.k, l.a, l.b, l.gain, back)) return fail("画不出来"); lit = true; frames++; }
+            if (!same) { Timed timed(4); bool back = now - backAt > (o.fps < 30 ? .5 : .12) || l.show < 1 || news || (l.k.plain > 0 && l.k.plain < 1) || l.Fading(); if (back) backAt = now; if (!s.Draw(l.k, l.a, l.b, l.gain, back)) return fail("画不出来"); lit = true; frames++; }
             const double fps = l.Quick() && !o.flat ? (o.fps < 30 ? 30 : 60) : std::min(o.fps, idle > 180 ? 15 : 30);      // 抬手、低头那不到一秒画得密一点；你走开一会儿了，就画得慢一点
             LARGE_INTEGER due; due.QuadPart = -(LONGLONG)(std::max(.001, 1 / fps - (Secs() - now)) * 1e7); SetWaitableTimer(tick, &due, 0, nullptr, nullptr, FALSE); HANDLE h[2] = { tick, wake }; WaitForMultipleObjects(2, h, FALSE, 200);
         }
@@ -89,9 +90,15 @@ static bool Exists(const std::wstring& p) { const DWORD a = GetFileAttributesW(p
 static bool Ends(const std::wstring& n, const std::wstring& t) { return n.size() > t.size() && !n.compare(n.size() - t.size(), t.size(), t); }
 static std::wstring Find(const std::wstring& name) { for (auto e : { L".png", L".jpg", L".jpeg", L".webp", L".bmp" }) if (std::wstring p = dir + L"pictures\\" + name + e; Exists(p)) return p; return {}; }
 static std::wstring Closed(const std::wstring& name) { for (auto t : { L"_闭眼", L"_closed" }) if (std::wstring p = Find(name + t); !p.empty()) return p; return {}; }
+static std::map<std::wstring, ULONGLONG> shelf, coming;                                     // 文件夹里已经写完的图；正在变的
+static bool Settled(const std::wstring& p) { return !p.empty() && shelf.count(p.substr(p.rfind(L'\\') + 1)) && !badPic.count(p); }      // 写完了，也读得了
+static bool IsLeft(const std::wstring& n) { return n == L"left" || n == L"左边" || Ends(n, L"_left") || Ends(n, L"_左"); }
+static std::wstring LeftOf(const std::wstring& pic) {                                      // 左边挂哪张：先看这张画自己配的（gemini 配 gemini_left），再看单放的 left；都没有就是透镜
+    if (!pic.empty()) for (auto t : { L"_left", L"_左" }) if (auto p = Find(pic + t); Settled(p)) return p; for (auto t : { L"left", L"左边" }) if (auto p = Find(t); Settled(p)) return p; return {};
+}
 static std::vector<std::wstring> Pictures() {
     std::vector<std::wstring> o; WIN32_FIND_DATAW f; HANDLE h = FindFirstFileW((dir + L"pictures\\*").c_str(), &f); if (h == INVALID_HANDLE_VALUE) return o;
-    do { std::wstring n = f.cFileName; const size_t e = n.rfind(L'.'); if (e == n.npos || (f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue; n.resize(e); if (!Ends(n, L"_闭眼") && !Ends(n, L"_closed") && !Find(n).empty() && std::find(o.begin(), o.end(), n) == o.end()) o.push_back(n); } while (FindNextFileW(h, &f) && o.size() < 40);
+    do { std::wstring n = f.cFileName; const size_t e = n.rfind(L'.'); if (e == n.npos || (f.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue; n.resize(e); if (!Ends(n, L"_闭眼") && !Ends(n, L"_closed") && !IsLeft(n) && !Find(n).empty() && std::find(o.begin(), o.end(), n) == o.end()) o.push_back(n); } while (FindNextFileW(h, &f) && o.size() < 40);
     FindClose(h); std::sort(o.begin(), o.end()); return o;
 }
 static std::map<std::wstring, ULONGLONG> Shelf() {                                         // 文件夹里有哪些图：名字 → 大小和改动时间揉成的一个数
@@ -100,7 +107,7 @@ static std::map<std::wstring, ULONGLONG> Shelf() {                              
     FindClose(h); return o;
 }
 static std::wstring Slot(int form) {                                                       // 自动时，这三个名字的图会换掉自带的：白天／晚上／睡着（或 day／night／sleep）
-    const wchar_t* n[2] = { L"白天", L"day" }; if (form == MOON || form == PLATE) n[0] = L"晚上", n[1] = L"night"; else if (form == NIGHT) n[0] = L"睡着", n[1] = L"sleep"; for (auto x : n) if (!Find(x).empty()) return x; return {};
+    const wchar_t* n[2] = { L"白天", L"day" }; if (form == MOON || form == PLATE) n[0] = L"晚上", n[1] = L"night"; else if (form == NIGHT) n[0] = L"睡着", n[1] = L"sleep"; for (auto x : n) if (Settled(Find(x))) return x; return {};
 }
 
 // ---------------------------------------------------------------- 玻璃跟着 Claude 的窗口
@@ -173,16 +180,15 @@ static bool Feel() {                                                            
     mood.Step(time(nullptr) + shift, fakeIdle >= 0 ? fakeIdle : (GetTickCount() - li.dwTime) / 1000., page, target && !Unseen(), !dark && !locked);
     static double kept = 0; if (mood.dirty || mood.mins < kept || mood.mins - kept > 2) { mood.dirty = false; kept = mood.mins; Save(); }
     int f = order.flat ? DESK : mood.form; std::wstring pic; if (!order.flat) { if (mood.pick == MINE) pic = mine; else if (mood.pick < 0) pic = Slot(f); if (!pic.empty() && (Find(pic).empty() || badPic.count(Find(pic)))) pic.clear(); if (!pic.empty()) f = MINE; else if (f == MINE) f = DESK; }
-    const std::wstring path = pic.empty() ? L"" : Find(pic), shut = pic.empty() ? L"" : Closed(pic);
-    if (f != order.form || path != order.picture) Log("换成%ls（夜 %.2f，颜色 %.2f，第 %d 天）", FORM[1][f], mood.late, mood.grow, mood.days); if (f == order.form && path == order.picture && shut == order.closed && mood.days == order.days && std::fabs(mood.late - order.late) < .02f && std::fabs(mood.grow - order.grow) < .008f) return false;
-    if (path == order.picture && shut != order.closed) order.stamp++; order.form = f; order.picture = path; order.closed = shut; order.days = mood.days; order.late = mood.late; order.grow = mood.grow; return true;
+    const std::wstring path = pic.empty() ? L"" : Find(pic), shut = pic.empty() ? L"" : Closed(pic), left = order.flat ? L"" : LeftOf(pic);
+    if (f != order.form || path != order.picture) Log("换成%ls（夜 %.2f，颜色 %.2f，第 %d 天）", FORM[1][f], mood.late, mood.grow, mood.days); if (left != order.left) Log(left.empty() ? "左边换回透镜" : "左边换成一张图"); if (f == order.form && path == order.picture && left == order.left && shut == order.closed && mood.days == order.days && std::fabs(mood.late - order.late) < .02f && std::fabs(mood.grow - order.grow) < .008f) return false;
+    if (path == order.picture && shut != order.closed) order.stamp++; order.form = f; order.picture = path; order.closed = shut; order.left = left; order.days = mood.days; order.late = mood.late; order.grow = mood.grow; return true;
 }
 // 图放进文件夹就换上；正挂着的那张改了再存，也跟着换。每秒看一眼，等文件写完了再动。返回要不要告诉画画的线程
-static std::map<std::wstring, ULONGLONG> shelf, coming;
 static bool Hang() {
     auto s = Shelf(); if (s == shelf) { coming.clear(); return false; } if (s != coming) { coming = s; return false; }
     std::wstring got; bool again = false; for (auto& [n, v] : s) { auto i = shelf.find(n); if (i != shelf.end() && i->second == v) continue; const std::wstring path = dir + L"pictures\\" + n; HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr); if (f == INVALID_HANDLE_VALUE) return false; CloseHandle(f);      // 还有人在写：下一秒再看
-        std::wstring name = n.substr(0, n.rfind(L'.')); bool lid = false; for (auto t : { L"_闭眼", L"_closed" }) if (Ends(name, t)) { name.resize(name.size() - wcslen(t)); lid = true; } badPic.erase(path); if (order.form == MINE && Find(name) == order.picture) again = true; else if (!lid && i == shelf.end() && got.empty()) got = name; }
+        std::wstring name = n.substr(0, n.rfind(L'.')); bool lid = false; for (auto t : { L"_闭眼", L"_closed" }) if (Ends(name, t)) { name.resize(name.size() - wcslen(t)); lid = true; } badPic.erase(path); if (IsLeft(name)) { if (path == order.left) again = true; continue; } if (order.form == MINE && Find(name) == order.picture) again = true; else if (!lid && i == shelf.end() && got.empty()) got = name; }
     shelf = s; coming.clear(); if (got.empty()) { if (again) { order.stamp++; Log("正挂着的画改过了，重读一遍"); Feel(); } return again; }
     bool slot = false; for (auto x : { L"白天", L"day", L"晚上", L"night", L"睡着", L"sleep" }) slot |= got == x; Log(slot ? "放进来一张按时候换的画" : "放进来一张新画，换上"); order.flat = false; if (slot) mood.pick = -1; else { mood.pick = MINE; mine = got; } Save(); const bool now = Feel();
     if (!wanted || (slot && !now)) Tell(T(L"画收到了", L"Got your picture"), got + (slot ? T(L"：到了时候会自动换上", L": it will appear at its time of day") : T(L"：打开 Claude 就能看见", L": open Claude to see it"))); return now;
@@ -309,7 +315,7 @@ static LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         break;
     case M_SEEN: Judge(); break;
     case M_SEEN + 100: Say(T(L"看不了这个窗口", L"cannot see this window")); break;
-    case M_BADPIC: { auto [p, w] = actor.Bad(); if (!p.empty()) badPic[p] = true; Log("自己的画：%ls", w.c_str()); Tell(T(L"这张画用不了", L"This picture cannot be used"), w); if (Feel()) actor.Put(order); break; }
+    case M_BADPIC: { auto [p, w] = actor.Bad(); if (!p.empty() && badPic.count(p)) break; if (!p.empty()) badPic[p] = true; Log("自己的画：%ls", w.c_str()); Tell(T(L"这张画用不了", L"This picture cannot be used"), w); if (Feel()) actor.Put(order); break; }
     case M_GONE: if (!order.on) ShowWindow(glass, SW_HIDE); break;
     case M_LOST: Log("显卡那边断了，过一会儿重来"); eye.Close(); actor.Stop(); Vanish(); gpu = nullptr; SetTimer(h, T_BACK, 1500, nullptr); break;
     case WM_HOTKEY: Click(); break;

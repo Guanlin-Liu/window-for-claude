@@ -10,7 +10,7 @@
 #include <vector>
 
 struct Own {
-    int w = 0, h = 0, lw = 0, lh = 0; std::vector<BYTE> art, shut, lid; std::wstring why; // art：减掉底色、预乘的 BGRA；shut：闭着眼的（没有就是空的）；lid：四分之一大小，红 = 归眼皮管的地方，绿 = 在两条睫毛线之间的哪里（0 睁着那条，1 合上那条，存成三分之一），蓝 = 两条线隔多远；why：不能用的原因
+    int w = 0, h = 0, lw = 0, lh = 0; std::vector<BYTE> art, shut, lid; bool full = false; std::wstring why; // full：外侧（离正文远的那一边）一直画到了边，要贴着窗口边放； art：减掉底色、预乘的 BGRA；shut：闭着眼的（没有就是空的）；lid：四分之一大小，红 = 归眼皮管的地方，绿 = 在两条睫毛线之间的哪里（0 睁着那条，1 合上那条，存成三分之一），蓝 = 两条线隔多远；why：不能用的原因
     static constexpr int TALL = 2784, WIDE = 2784;                                        // 再大也只留这么大
 private:
     using Px = std::vector<BYTE>; template <class T> using Com = Microsoft::WRL::ComPtr<T>;
@@ -28,15 +28,16 @@ private:
     }
     static float Soft(float a, float b, float x) { x = std::clamp((x - a) / (b - a), 0.f, 1.f); return x * x * (3 - 2 * x); }
 public:
-    bool Load(const std::wstring& path, const std::wstring& closed) {
+    bool Load(const std::wstring& path, const std::wstring& closed, bool left = false) {      // left：放在左边的图，靠正文的那一边是右边，淡出也就反过来
         *this = {}; Px p; if (!Read(path, 0, 0, w, h, p)) { why = L"这张图读不出来（支持 PNG、JPG、BMP、WEBP）"; return false; } if (w < 200 || h < 300) { why = L"这张图太小了，至少要 200 x 300"; return false; } const size_t n = (size_t)w * h;
         // 有没有透明：透明的地方超过百分之二就按透明底算；不然就把四周最常见的颜色当成底色
         size_t clear = 0; for (size_t i = 0; i < n; i++) clear += p[i * 4 + 3] < 250; const bool see = clear > n / 50; float bg[3]{};
         if (!see) { std::vector<BYTE> e[3]; const int m = std::max(4, std::min(w, h) / 60); for (int y = 0; y < h * 2 / 3; y += 3) for (int x = 0; x < w; x += 3) if (y < m || ((x < m || x >= w - m) && y < h / 2)) for (int c = 0; c < 3; c++) e[c].push_back(p[((size_t)y * w + x) * 4 + c]); for (int c = 0; c < 3; c++) { std::nth_element(e[c].begin(), e[c].begin() + e[c].size() / 2, e[c].end()); bg[c] = e[c][e[c].size() / 2]; } }
         if (!see && .1f * bg[0] + .6f * bg[1] + .3f * bg[2] > 70) { why = L"底色太亮。这扇窗只会加光，请用接近黑色的底，或者透明底"; return false; }
+        { int on = 0, all = 0; for (int y = h / 12; y < h; y += 4) { float d = 0; for (int i = 2; i < 10; i++) { const BYTE* a = &p[((size_t)y * w + (left ? i : w - 1 - i)) * 4]; for (int c = 0; c < 3; c++) d = std::max(d, see ? a[c] * a[3] / 255.f : std::fabs(a[c] - bg[c])); } on += d > 45; all++; } full = on > all * .06f; }
         auto light = [&](const Px& q, Px& o) { o.resize(n * 4); for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
             const BYTE* a = &q[((size_t)y * w + x) * 4]; float d = 0, al; for (int c = 0; c < 3; c++) d = std::max(d, std::fabs(a[c] - bg[c])); al = see ? a[3] / 255.f : std::min(1.f, d / 25);      // 25 是 Claude 深色页面的底：比它暗的地方正好一点光都不加，往黑里淡的时候不会中途又亮起来
-            float edge = std::min({ 1.f, (x + 1) / (w * .035f), (w - x) / (w * .012f), (y + 1) / (h * .012f) }); al *= edge * edge * (3 - 2 * edge); BYTE* b = &o[((size_t)y * w + x) * 4];                                              // 边上淡出，别留一条硬边
+            const float in = (left ? w - x : x + 1) / (w * .035f), out = full ? 1 : (left ? x + 1 : w - x) / (w * .012f); float edge = std::min({ 1.f, in, out, (y + 1) / (h * .012f) }); al *= edge * edge * (3 - 2 * edge); BYTE* b = &o[((size_t)y * w + x) * 4];                                              // 边上淡出，别留一条硬边
             for (int c = 0; c < 3; c++) b[c] = (BYTE)std::clamp((see ? a[c] * al : (a[c] - bg[c] * (1 - al)) * std::min(1.f, edge)) + .5f, 0.f, 255.f); b[3] = (BYTE)(al * 255 + .5f); } };
         light(p, art); int cw, ch; Px c; if (closed.empty() || !Read(closed, w, h, cw, ch, c)) return true;
         // 闭眼那张：和睁眼的不一样的地方，就是眼皮。先在四分之一大小上找，免得一粒噪点也算

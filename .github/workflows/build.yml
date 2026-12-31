@@ -47,7 +47,8 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: window-for-claude
-      - uses: actions/attest-build-provenance@v4
+      - uses: actions/attest-build-provenance@v4        # 私有仓库用不了（要企业版），公开以后才做
+        if: ${{ !github.event.repository.private }}
         with:
           subject-path: |
             window-for-claude.zip
