@@ -3,6 +3,7 @@ github.com/Guanlin-Liu/window-for-claude
 
 1. 把这个文件夹放到一个不会再挪动的地方，双击 window-for-claude.exe
    没有签名，Windows 可能会拦：点“更多信息”，再点“仍要运行”
+   开着“智能应用控制”的电脑会直接拦下，用不了，别为它关掉保护
 2. 打开 Claude 桌面应用（Windows 11，深色主题，窗口要够宽）
 3. 右边会漾开几圈涟漪。把光标停到那里，等一下
 
@@ -20,6 +21,7 @@ A window for Claude    An unofficial fan project, not affiliated with Anthropic
 
 1. Put this folder somewhere it can stay, and run window-for-claude.exe
    It is not signed. If Windows stops it: "More info", then "Run anyway"
+   With Smart App Control on it cannot run. Please do not turn that protection off for it
 2. Open the Claude desktop app (Windows 11, dark theme, a wide enough window)
 3. Ripples spread on the right. Rest the cursor there, and wait a moment
 

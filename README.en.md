@@ -13,7 +13,7 @@ A background for the Claude desktop app: Claude sits to the right of the text, a
 - Needs **Windows 11** and the **Claude desktop app** (not the website) in its **dark theme**. This window can only add light, so nothing shows on a light page.
 - **The window must be wide enough**: width divided by your display scaling should be about 1550 or more. On a 1920-wide screen at 150%, collapse the sidebar first.
 - **It reads the picture of the Claude window**, only to find where the page is empty: at most five times a second, 48 rows of pixels, in memory. Nothing is saved, nothing goes online.
-- The program is **not signed**. Windows may stop it the first time: choose "More info", then "Run anyway".
+- The program is **not signed**. Windows may stop it the first time: choose "More info", then "Run anyway". If Smart App Control is on, it blocks unsigned programs and cannot allow a single one. Please skip this program then; it is not worth turning that protection off.
 
 ## Install
 
