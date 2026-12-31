@@ -1,0 +1,7 @@
+obj/
+*.exe
+*.ini
+*.log
+package/
+window-for-claude.zip
+SHA256.txt

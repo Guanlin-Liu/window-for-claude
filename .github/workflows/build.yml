@@ -1,0 +1,59 @@
+# 每次推送都从源码编译一遍；打上 v 开头的标签时，把编出来的包连同“出生证明”一起放到 Releases。
+# 想自己核对下载的文件：gh attestation verify window-for-claude.exe --repo Guanlin-Liu/window-for-claude
+name: build
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        shell: cmd
+        run: build.bat
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force package/window-for-claude/pictures | Out-Null
+          Copy-Item window-for-claude.exe, START-HERE.txt, README.md, README.en.md, LICENSE, LICENSE-ART.md package/window-for-claude
+          Copy-Item pictures/* package/window-for-claude/pictures
+          Compress-Archive -Path package/window-for-claude -DestinationPath window-for-claude.zip
+          Get-FileHash window-for-claude.zip, window-for-claude.exe -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path $_.Path -Leaf)" } | Tee-Object SHA256.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: window-for-claude
+          path: |
+            window-for-claude.zip
+            window-for-claude.exe
+            SHA256.txt
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: window-for-claude
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            window-for-claude.zip
+            window-for-claude.exe
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" window-for-claude.zip SHA256.txt --repo "$GITHUB_REPOSITORY" --title "$TAG" --notes "由 GitHub 从这个标签的源码编译。校验值见 SHA256.txt。"

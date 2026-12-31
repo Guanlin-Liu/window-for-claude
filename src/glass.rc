@@ -1,0 +1,21 @@
+#pragma code_page(65001)
+#include "assets.rc"
+#include "name.h"
+1 ICON "daisy.ico"
+1 24 "glass.manifest"
+1 VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEOS 0x40004
+FILETYPE 1
+{
+    BLOCK "StringFileInfo" { BLOCK "080404B0" {
+        VALUE "FileDescription", FULL_ZH
+        VALUE "ProductName", FULL_BOTH
+        VALUE "FileVersion", "1.0.0"
+        VALUE "ProductVersion", "1.0.0"
+        VALUE "Comments", "非官方的同人作品，和 Anthropic 无关。Unofficial fan project."
+        VALUE "LegalCopyright", "代码 MIT；画 CC BY-NC-SA 4.0；角色形象 ZipZipPipe"
+    } }
+    BLOCK "VarFileInfo" { VALUE "Translation", 0x0804, 1200 }
+}
